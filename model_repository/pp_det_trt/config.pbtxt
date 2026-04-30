@@ -1,0 +1,32 @@
+name: "pp_det_trt"
+backend: "tensorrt"
+max_batch_size: 16
+
+dynamic_batching {
+  preferred_batch_size: [4, 8, 16]
+}
+
+input: [
+  {
+    name: "x"
+    data_type: TYPE_FP32
+    dims: [3, -1, -1]
+  }
+]
+
+output: [
+  {
+    name: "fetch_name_0"
+    data_type: TYPE_FP32
+    dims: [1, -1, -1]
+  }
+]
+
+instance_group: [
+  {
+    kind: KIND_GPU
+    count: 1
+  }
+]
+
+default_model_filename: "pp_det_b16.trt"

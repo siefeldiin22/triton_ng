@@ -1,0 +1,35 @@
+platform: "tensorrt_plan"
+default_model_filename: "siglip_vision_v2.trt"
+max_batch_size: 0
+
+
+input: [
+  {
+    name: "pixel_values"
+    data_type: TYPE_FP32
+    dims: [3, 384, 384]
+  }
+]
+
+output: [
+  {
+    name: "pooler_output"
+    data_type: TYPE_FP32
+    dims: [1024]
+  }
+]
+
+optimization: {
+    cuda: {
+        graphs: true
+        busy_wait_events: true
+    }
+}
+
+instance_group: [
+    {
+        count: 1
+        kind: KIND_GPU
+        gpus: [0]
+    }
+]

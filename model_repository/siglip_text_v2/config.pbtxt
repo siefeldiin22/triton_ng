@@ -1,0 +1,31 @@
+platform: "tensorrt_plan"
+default_model_filename: "siglip_text_v2.trt"
+max_batch_size: 16
+
+dynamic_batching {
+  preferred_batch_size: [4, 8, 16]
+}
+
+input: [
+    {
+        name: "input_ids"
+        data_type: TYPE_INT64
+        # [(2, 64), (256, 64), (512, 64)]
+        dims: [-1, 64]
+    }
+]
+
+optimization: {
+    cuda: {
+        graphs: true
+        busy_wait_events: true
+    }
+}
+
+instance_group: [
+    {
+        count: 1
+        kind: KIND_GPU
+        gpus: [0]
+    }
+]

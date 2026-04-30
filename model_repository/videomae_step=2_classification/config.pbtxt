@@ -1,0 +1,49 @@
+name: "videomae_step=2_classification"
+platform: "tensorrt_plan"
+# FP8 VideoMAEv2 distilled ViT — TRT plan built for max batch 32.
+# max_batch_size=8 conserves GPU memory while allowing good batching
+# for VideoMAE's background processing.
+default_model_filename: "videomaev2_distill_amp_b32_fp8.trt"
+max_batch_size: 8
+
+dynamic_batching {
+  # Mirror preprocess: target batch of 8.
+  preferred_batch_size: [8]
+  # TRT inference is fast (~ms range); keep queue delay short.
+  max_queue_delay_microseconds: 50000
+}
+
+input [
+  {
+    name: "pixel_values"
+    data_type: TYPE_FP32
+    dims: [3, 16, 224, 224]  # [C, T, H, W] — normalized frames from preprocess
+  }
+]
+
+output [
+  {
+    name: "scores"
+    data_type: TYPE_FP32
+    dims: [-1]  # num_classes — variable depending on loaded label set
+  }
+]
+
+# Single TRT instance: the engine is already highly parallel on-GPU.
+# Multiple instances would compete for GPU memory without throughput gain.
+instance_group [
+  {
+    count: 1
+    kind: KIND_GPU
+    gpus: [0]
+  }
+]
+
+# CUDA graphs eliminate kernel-launch overhead for fixed batch shapes.
+# busy_wait_events reduces scheduling jitter at the cost of a CPU core.
+optimization {
+  cuda {
+    graphs: true
+    busy_wait_events: true
+  }
+}

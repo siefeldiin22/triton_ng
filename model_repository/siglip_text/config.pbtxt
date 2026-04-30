@@ -1,0 +1,27 @@
+platform: "tensorrt_plan"
+default_model_filename: "hf_siglip_text_encoder.trt"
+max_batch_size: 0
+
+input: [
+    {
+        name: "input_ids"
+        data_type: TYPE_INT64
+        # [(2, 64), (256, 64), (512, 64)]
+        dims: [-1, 64]
+    }
+]
+
+optimization: {
+    cuda: {
+        graphs: true
+        busy_wait_events: true
+    }
+}
+
+instance_group: [
+    {
+        count: 1
+        kind: KIND_GPU
+        gpus: [0]
+    }
+]

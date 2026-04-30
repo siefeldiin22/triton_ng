@@ -1,0 +1,47 @@
+name: "videomae"
+platform: "ensemble"
+# max_batch_size drives the entire pipeline.
+# Reduced to 8 to conserve GPU memory for 25 concurrent requests.
+# VideoMAE runs asynchronously so smaller batches don't gate latency.
+max_batch_size: 8
+
+# Raw video clip: T frames at original resolution, channel-last
+input [
+  {
+    name: "frames"
+    data_type: TYPE_UINT8
+    dims: [16, -1, -1, 3]  # [T, H, W, C]
+  }
+]
+
+# Per-class action scores from the VideoMAE ViT backbone
+output [
+  {
+    name: "scores"
+    data_type: TYPE_FP32
+    dims: [-1]
+  }
+]
+
+ensemble_scheduling {
+  step [
+    {
+      # STEP 1 — Python preprocessing (bottleneck)
+      # Resize + normalize frames → channel-first tensor for ViT.
+      # 8 parallel instances absorb the Python overhead.
+      model_name: "videomae_step=1_preprocess"
+      model_version: -1
+      input_map  { key: "frames"       value: "frames" }
+      output_map { key: "pixel_values" value: "pixel_values" }
+    },
+    {
+      # STEP 2 — TensorRT inference (fast)
+      # FP8 VideoMAEv2 ViT distilled model.
+      # CUDA graphs keep dispatch latency constant.
+      model_name: "videomae_step=2_classification"
+      model_version: -1
+      input_map  { key: "pixel_values" value: "pixel_values" }
+      output_map { key: "scores"       value: "scores" }
+    }
+  ]
+}

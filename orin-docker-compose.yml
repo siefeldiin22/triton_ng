@@ -1,0 +1,64 @@
+services:
+  trtis:
+    image: trtis-dev-orin:r36.4
+    container_name: trtis-dev
+    privileged: true
+    runtime: nvidia
+    ports:
+      - 8200:8000 # http
+      - 8201:8001 # grpc
+      - 8202:8002 # metrics
+    volumes:
+      - ./:/workspace
+      - ./model_repository:/model_repository
+      - ./models:/models
+      - ~/.cache/huggingface/hub/:/root/.cache/huggingface/hub/
+      - ~/.cache/kagglehub/:/root/.cache/kagglehub/
+      - ~/.kaggle/:/root/.kaggle/
+      - ~/.config/Ultralytics/:/root/.config/Ultralytics/
+      - ~/.insightface/:/root/.insightface/
+      - ~/.inspireface/:/root/.inspireface/ms/tunmxy/InspireFace
+      - ~/.cache/torch/:/root/.cache/torch/
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /run/jtop.sock:/run/jtop.sock
+    devices:
+      - /dev/nvhost-ctrl-gpu
+      - /dev/nvhost-prof-gpu
+      - /dev/nvmap
+      - /dev/nvhost-gpu
+      - /dev/nvhost-as-gpu
+    tty: true
+    stdin_open: true
+    command: tritonserver --model-repository=/model_repository --model-control-mode=explicit --load-model=pipeline
+    # command: bash
+    # command: >
+    #   bash -c "
+    #   tritonserver
+    #   --model-repository=/model_repository
+    #   --model-control-mode=explicit
+    #   --load-model=pipeline
+    #   --load-model=dfine
+    #   --load-model=owl
+    #   --load-model=yolofd
+    #   --load-model=videomae
+    #   --load-model=siglip
+    #   --load-model=face_analysis_inspireface
+    #   "
+    ipc: host
+    networks:
+      - triton_network
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities:
+                - gpu
+                - video
+                - compute
+                - utility
+
+networks:
+  triton_network:
+    external: true

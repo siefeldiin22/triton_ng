@@ -1,0 +1,38 @@
+platform: "tensorrt_plan"
+default_model_filename: "siglip_vision_v1.trt"
+max_batch_size: 16
+
+dynamic_batching {
+  preferred_batch_size: [4, 8, 16]
+  max_queue_delay_microseconds: 50000
+}
+
+optimization: {
+    cuda: {
+        graphs: true
+        busy_wait_events: true
+    }
+}
+
+instance_group: [
+    {
+        count: 1
+        kind: KIND_GPU
+        gpus: [0]
+    }
+]
+
+model_warmup [
+  {
+    name: "warmup_embeddings"
+    batch_size: 1
+    inputs: {
+      key: "pixel_values"
+      value: {
+        data_type: TYPE_FP32
+        dims: [ 3, 384, 384 ]
+        random_data: true
+      }
+    }
+  }
+]

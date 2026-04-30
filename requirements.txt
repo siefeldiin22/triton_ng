@@ -1,0 +1,6 @@
+# Python 3.8+ (includes tkinter by default)
+# No external dependencies required!
+
+# Optional: For enhanced functionality in future versions
+# matplotlib>=3.5.0  # For visualization charts
+# numpy>=1.20.0      # For numerical calculations

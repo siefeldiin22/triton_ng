@@ -1,0 +1,68 @@
+name: "yolofd_step=3_postprocess"
+backend: "python"
+max_batch_size: 16
+
+dynamic_batching {
+  preferred_batch_size: [4, 8, 16]
+}
+
+input [
+  {
+    name: "output0"
+    data_type: TYPE_FP32
+    dims: [8, 8400]
+  },
+  {
+    name: "orig_target_sizes"
+    data_type: TYPE_INT32
+    dims: [2]   # [H, W]
+  }
+]
+
+output [
+  {
+    name: "num_detections"
+    data_type: TYPE_INT32
+    dims: [1]
+  },
+  {
+    name: "scores"
+    data_type: TYPE_FP32
+    dims: [50]
+  },
+  {
+    name: "labels"
+    data_type: TYPE_INT32
+    dims: [50]
+  },
+  {
+    name: "boxes"
+    data_type: TYPE_FP32
+    dims: [50, 4]
+  }
+]
+
+parameters: {
+  key: "conf_thresh"
+  value: { string_value: "0.45" }
+}
+parameters: {
+  key: "iou_thresh"
+  value: { string_value: "0.45" }
+}
+parameters: {
+  key: "max_det"
+  value: { string_value: "50" }
+}
+parameters: {
+  key: "pre_nms_topk"
+  value: { string_value: "1000" }
+}
+parameters: {
+  key: "imgsz"
+  value: { string_value: "640" }
+}
+
+instance_group [
+  { kind: KIND_CPU count: 4 }
+]

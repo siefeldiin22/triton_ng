@@ -1,0 +1,24 @@
+platform: "tensorrt_plan"
+default_model_filename: "hf_siglip_vision_encoder_fp16.trt"
+max_batch_size: 16
+
+dynamic_batching {
+    preferred_batch_size: [4, 8, 16]
+}
+
+# pixel_values:1x3x384x384
+
+optimization: {
+    cuda: {
+        graphs: true
+        busy_wait_events: true
+    }
+}
+
+instance_group: [
+    {
+        count: 1
+        kind: KIND_GPU
+        gpus: [0]
+    }
+]

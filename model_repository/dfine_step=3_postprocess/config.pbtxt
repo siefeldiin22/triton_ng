@@ -1,0 +1,63 @@
+backend: "python"
+max_batch_size: 16
+
+dynamic_batching {
+  preferred_batch_size: [4, 8, 16]
+}
+
+input: [
+  {
+    name: "logits"
+    data_type: TYPE_FP32
+    dims: [ 300, 366 ]
+  },
+  {
+    name: "pred_boxes"
+    data_type: TYPE_FP32
+    dims: [ 300, 4 ]
+  },
+  {
+    name: "orig_target_sizes"
+    data_type: TYPE_INT32
+    dims: [ 2 ] # [height, width]
+  }
+]
+
+output: [
+  {
+    name: "scores"
+    data_type: TYPE_FP32
+    dims: [ -1 ]
+  },
+  {
+    name: "labels"
+    data_type: TYPE_UINT8
+    dims: [ -1 ]
+  },
+  {
+    name: "boxes"
+    data_type: TYPE_FP32
+    dims: [ -1, 4 ]
+  },
+  {
+    name: "num_detections"
+    data_type: TYPE_INT32
+    dims: [ -1 ]
+  }
+]
+
+parameters: {
+  key: "threshold",
+  value: { string_value: "0.5" }
+}
+parameters: {
+  key: "max_detections",
+  value: { string_value: "50" }
+}
+
+instance_group: [
+  {
+    count: 8
+    kind: KIND_CPU
+  }
+]

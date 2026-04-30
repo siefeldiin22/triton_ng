@@ -1,0 +1,54 @@
+# anpr_pipeline/1/anpr.yaml
+
+app:
+  region: "UAE"          # "UAE" | "KSA"
+
+models:                  # Triton model names (folder names in model_repo)
+  iwpod: "iwpod_trt"
+  ppdet: "pp_det_trt"
+  trocr_encoder: "trocr_encoder"
+  trocr_decoder_init: "trocr_decoder_init"
+  trocr_decoder_step: "trocr_decoder_step"
+
+anpr:
+  crop_pad: 2
+  plate_scale_fx: 2.2
+  plate_scale_fy: 2.2
+
+iwpod:
+  vtype: "car"
+  lp_threshold: 0.3
+  ppdet_input_size: [70, 140]
+  trt_input_h: 200
+  trt_max_w: 400
+  net_step: 16
+  max_batch: 16
+
+ppdet:
+  thresh: 0.12
+  box_thresh: 0.30
+  unclip_ratio: 1.15
+  limit_side_len: 960
+  limit_type: "max"
+
+trocr:
+  hf_dir: "/model_repository/anpr_pipeline/1/anpr_lib/trocr"           # local folder with tokenizer/processor files
+  max_new_tokens: 8
+  num_beams: 1
+  length_penalty: 1.0
+  encoder_engine: /model_repository/TrOCR/trocr_encoder_b32_fp16.engine
+  decoder_init_engine: /model_repository/TrOCR/decoder_init_b32_fp16.engine
+  decoder_step_engine: /model_repository/TrOCR/decoder_step_b32_fp16.engine
+  crop_batch: 32
+
+fast_plate_ocr:
+  model_name: /model_repository/fast_plate_ocr_trt/1/cct_s_v1_global.bs32.engine
+  input_name: input
+  output_name: "Identity:0"
+  img_height: 64
+  img_width: 128
+  max_plate_slots: 9
+  alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+  pad_char: "_"
+  num_beams: 1
+  assume_bgr: false

@@ -1,0 +1,47 @@
+name: "yolofd_step=2_detection"
+platform: "tensorrt_plan"
+default_model_filename: "Fire_Smoke.trt" # Fire/Smoke/Drone
+max_batch_size: 16
+
+dynamic_batching {
+  preferred_batch_size: [8, 16]
+  max_queue_delay_microseconds: 30000
+}
+
+input [
+  { name: "images" data_type: TYPE_FP32 dims: [3, 640, 640] }
+]
+
+output [
+  { name: "output0" data_type: TYPE_FP32 dims: [8, 8400] }
+]
+
+instance_group: [
+    {
+        count: 1
+        kind: KIND_GPU
+        gpus: [0]
+    }
+]
+
+optimization: {
+    cuda: {        
+        graphs: true
+        busy_wait_events: true
+    }
+}
+
+model_warmup [
+  {
+    name: "warmup_detect"
+    batch_size: 1
+    inputs: {
+      key: "images"
+      value: {
+        data_type: TYPE_FP32
+        dims: [ 3, 640, 640 ]
+        random_data: true
+      }
+    }
+  }
+]

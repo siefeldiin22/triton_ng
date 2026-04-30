@@ -1,0 +1,149 @@
+name: "pipeline"
+backend: "python"
+max_batch_size: 0
+
+input [
+  { name: "frames"
+    data_type: TYPE_UINT8
+    dims: [16, -1, -1, 3]
+  },
+  {
+    name: "required_models"
+    data_type: TYPE_UINT8
+    dims: [-1]
+  },
+  {
+    name: "owl_labels"
+    data_type: TYPE_UINT8
+    dims: [1, -1]
+    optional: true
+  }
+
+]
+
+output [
+  # VideoMAE
+  { name: "videomae_scores"
+    data_type: TYPE_FP32
+    dims: [-1]
+  },
+
+  #DFINE
+  {
+    name: "dfine_scores"
+    data_type: TYPE_FP32
+    dims: [ -1 ]
+  },
+  {
+    name: "dfine_labels"
+    data_type: TYPE_UINT8
+    dims: [ -1 ]
+  },
+  {
+    name: "dfine_boxes"
+    data_type: TYPE_FP32
+    dims: [ -1, 4 ]
+  },
+  {
+    name: "dfine_num_detections"
+    data_type: TYPE_INT32
+    dims: [ -1 ]
+  },
+
+  #YOLO
+  {
+    name: "yolo_scores"
+    data_type: TYPE_FP32
+    dims: [ -1 ]
+  },
+  {
+    name: "yolo_labels"
+    data_type: TYPE_UINT8
+    dims: [ -1 ]
+  },
+  {
+    name: "yolo_boxes"
+    data_type: TYPE_FP32
+    dims: [ -1, 4 ]
+  },
+  {
+    name: "yolo_num_detections"
+    data_type: TYPE_INT32
+    dims: [ -1 ]
+  },
+
+  # OWL
+  {
+    name: "owl_scores"
+    data_type: TYPE_FP32
+    dims: [ -1 ]
+  },
+  {
+    name: "owl_labels"
+    data_type: TYPE_UINT8
+    dims: [ -1 ]
+  },
+  {
+    name: "owl_boxes"
+    data_type: TYPE_FP32
+    dims: [ -1, 4 ]
+  },
+
+  # ANPR
+  {
+    name: "PLATE_NUMBER"
+    data_type: TYPE_STRING
+    dims: [ -1 ]
+  },
+  {
+    name: "PLATE_CODE"
+    data_type: TYPE_STRING
+    dims: [ -1 ]
+  },
+  {
+    name: "PLATE_BBOX"
+    data_type: TYPE_INT32
+    dims: [ -1, 4 ]
+  },
+  {
+    name: "NUMBER_SCORE"
+    data_type: TYPE_FP32
+    dims: [ -1 ]
+  },
+  {
+    name: "CODE_SCORE"
+    data_type: TYPE_FP32
+    dims: [ -1 ]
+  },
+
+  # Megatron
+  { name: "megatron_bboxes", data_type: TYPE_INT32, dims: [ -1, 4 ] },
+  { name: "megatron_det_scores", data_type: TYPE_FP32, dims: [ -1 ] },
+  { name: "megatron_embeddings", data_type: TYPE_FP32, dims: [ -1, 512 ] },
+  { name: "megatron_yaw", data_type: TYPE_FP32, dims: [ -1 ] },
+  { name: "megatron_pitch", data_type: TYPE_FP32, dims: [ -1 ] },
+  { name: "megatron_roll", data_type: TYPE_FP32, dims: [ -1 ] },
+  { name: "megatron_quality", data_type: TYPE_FP32, dims: [ -1 ] },
+  { name: "megatron_age_bracket", data_type: TYPE_INT32, dims: [ -1 ] },
+  { name: "megatron_gender", data_type: TYPE_INT32, dims: [ -1 ] },
+  { name: "megatron_race", data_type: TYPE_INT32, dims: [ -1 ] },
+
+  # SigLip
+  { name: "siglip_output", data_type: TYPE_FP32, dims: [1152] },
+
+  # OTHERS
+
+  { name: "person_boxes", data_type: TYPE_INT32, dims: [-1, 4] },
+  { name: "cropped_frame", data_type: TYPE_UINT8, dims: [-1, -1, 3]},
+  { name: "combined_bbox", data_type: TYPE_INT32, dims: [-1, 4] }
+]
+
+instance_group [
+  { kind: KIND_CPU count: 24 }
+]
+
+parameters {
+  key: "cpu_workers"
+  value { string_value: "8" }
+}
+

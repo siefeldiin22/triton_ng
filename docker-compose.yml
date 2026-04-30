@@ -1,0 +1,69 @@
+services:
+  trtis:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: trtis-dev
+    container_name: trtis-dev
+    privileged: true
+    ports:
+      - 8300:8000 # http
+      - 8301:8001 # grpc
+      - 8302:8002 # metrics
+    volumes:
+      - ./:/workspace
+      - ./model_repository:/model_repository
+      - ./models:/models
+      - ~/.cache/huggingface/hub/:/root/.cache/huggingface/hub/
+      - ~/.cache/kagglehub/:/root/.cache/kagglehub/
+      - ~/.kaggle/:/root/.kaggle/
+      - ~/.config/Ultralytics/:/root/.config/Ultralytics/
+      - ~/.insightface/:/root/.insightface/
+      - ~/.cache/torch/:/root/.cache/torch/
+      # - /home/ai-team/microspot-ai/shared-memory/:/dev/shm
+      - /var/run/docker.sock:/var/run/docker.sock
+    tty: true
+    stdin_open: true
+      
+    command:
+      - bash
+      - -lc
+      - |
+        set -e
+        export PATH=/usr/src/tensorrt/bin:$$PATH
+        export TRTEXEC_PATH=/usr/src/tensorrt/bin/trtexec
+        python3 /workspace/model_export_scripts/scripts/export_all.py --skip_if_exist --models anpr dfine siglip videomae yolov11 --device 0
+        tritonserver \
+          --backend-config=python,shm-default-byte-size=16777216 \
+          --model-load-thread-count=2 \
+          --model-repository=/model_repository \
+          --model-control-mode=explicit \
+          --load-model=iwpod_trt \
+          --load-model=pp_det_trt \
+          --load-model=anpr_pipeline \
+          --load-model=dfine \
+          --load-model=face_analysis_inspireface \
+          --load-model=siglip \
+          --load-model=videomae \
+          --load-model=yolofd \
+          --load-model=pipeline
+    
+    ipc: host
+    # shm_size: "16gb"
+    networks:
+      - triton_network
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ['0']
+              capabilities:
+                - gpu
+                - video
+                - compute
+                - utility
+
+networks:
+  triton_network:
+    external: true

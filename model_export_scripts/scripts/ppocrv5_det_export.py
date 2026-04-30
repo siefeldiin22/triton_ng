@@ -480,7 +480,6 @@ def build_trt_engine(
             *(
                 [
                     "--builderOptimizationLevel=0",
-                    "--minTiming=1",
                     "--avgTiming=1",
                 ]
                 if os.environ.get("TRT_FAST_MODE") == "1"

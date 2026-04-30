@@ -32,7 +32,7 @@ services:
         set -e
         export PATH=/usr/src/tensorrt/bin:$$PATH
         export TRTEXEC_PATH=/usr/src/tensorrt/bin/trtexec
-        python3 /workspace/model_export_scripts/scripts/export_all.py --skip_if_exist --models anpr dfine siglip videomae yolov11 --device 0
+        python3 /workspace/model_export_scripts/scripts/export_all.py --skip_if_exist --precision fp8 --fast --models anpr dfine siglip videomae yolov11 --device 0 --yolo_pt /workspace/model_export_scripts/models/Fire_Smoke.pt
         tritonserver \
           --backend-config=python,shm-default-byte-size=16777216 \
           --model-load-thread-count=2 \

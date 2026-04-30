@@ -61,7 +61,6 @@ _PRECISION_FLAGS: dict[str, list[str]] = {
 
 _FAST_TRT_FLAGS = [
     "--builderOptimizationLevel=0",
-    "--minTiming=1",
     "--avgTiming=1",
 ]
 

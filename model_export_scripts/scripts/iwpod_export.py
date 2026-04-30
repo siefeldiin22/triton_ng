@@ -345,7 +345,7 @@ def build_trt_engine(
         f"--device={device_index}",
         *_PRECISION_FLAGS.get(precision, ["--fp16"]),
         *(
-            ["--minTiming=1", "--avgTiming=1"]
+            ["--avgTiming=1"]
             if os.environ.get("TRT_FAST_MODE") == "1"
             else []
         ),

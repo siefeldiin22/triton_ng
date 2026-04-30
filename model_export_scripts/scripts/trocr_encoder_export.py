@@ -149,11 +149,11 @@ def _resolve_export_device(device_index: int):
         supported_arches = torch.cuda.get_arch_list()
         if supported_arches and arch not in supported_arches:
             logger.warning(
-                "CUDA arch %s is not supported by this PyTorch build (%s). Falling back to CPU export.",
+                "CUDA arch %s is not listed in this PyTorch build (%s). "
+                "Trying CUDA export anyway and will fall back to CPU only if runtime probe/export fails.",
                 arch,
                 supported_arches,
             )
-            return torch.device("cpu")
     except Exception as exc:
         logger.warning("Could not validate CUDA arch compatibility: %s", exc)
 
@@ -308,7 +308,6 @@ def build_trt_engine(
         *(
             [
                 "--builderOptimizationLevel=0",
-                "--minTiming=1",
                 "--avgTiming=1",
             ]
             if os.environ.get("TRT_FAST_MODE") == "1"

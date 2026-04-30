@@ -172,23 +172,54 @@ def _download_pp_det_onnx(target_path: Path) -> Path:
 
 def export_iwpod(output_dir: Path, device: int, precision: str = "fp16", fast: bool = False) -> None:
     sub_dir = output_dir / "iwpod"
+    max_batch = "8" if fast else "16"
+    max_h = "480" if fast else "640"
+    max_w = "640"
+    workspace_mb = "256" if fast else "512"
+
     extra = [
         "--actions", "export",
         "--export_dir", str(sub_dir),
         "--model_name", "iwpod_bs16_480x640",
-        "--max_batch", "16",
+        "--max_batch", max_batch,
         "--opt_h", "480",
         "--opt_w", "640",
-        "--max_h", "640",
-        "--max_w", "640",
-        "--trt_workspace_mb", "512",
+        "--max_h", max_h,
+        "--max_w", max_w,
+        "--trt_workspace_mb", workspace_mb,
         "--trt_builder_opt_level", "0" if fast else "2",
         "--device", str(device),
         "--precision", precision,
     ]
     if fast:
         extra.append("--fast")
-    _run(SCRIPT_DIR / "iwpod_export.py", extra)
+
+    try:
+        _run(SCRIPT_DIR / "iwpod_export.py", extra)
+    except subprocess.CalledProcessError:
+        if not (fast and precision == "fp8"):
+            raise
+
+        # IWPOD is often the first and most memory-sensitive engine in the ANPR chain.
+        # On FP8 OOM/failure, retry with a smaller profile and FP16 to keep the pipeline moving.
+        print("  [WARN] IWPOD FP8 fast export failed; retrying with low-memory FP16 fallback profile.")
+        retry = [
+            "--actions", "export",
+            "--export_dir", str(sub_dir),
+            "--model_name", "iwpod_bs16_480x640",
+            "--max_batch", "1",
+            "--opt_h", "320",
+            "--opt_w", "320",
+            "--max_h", "480",
+            "--max_w", "640",
+            "--trt_workspace_mb", "128",
+            "--trt_builder_opt_level", "0",
+            "--device", str(device),
+            "--precision", "fp16",
+            "--fast",
+        ]
+        _run(SCRIPT_DIR / "iwpod_export.py", retry)
+
     # Keep compatibility if older exporter wrote .trt
     _rename_trt_to_engine(sub_dir / "iwpod_bs16_480x640")
 

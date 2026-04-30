@@ -3,7 +3,7 @@ platform: "tensorrt_plan"
 # FP8 VideoMAEv2 distilled ViT — TRT plan built for max batch 32.
 # max_batch_size=8 conserves GPU memory while allowing good batching
 # for VideoMAE's background processing.
-default_model_filename: "videomaev2_distill_amp_b32_fp8.trt"
+default_model_filename: "videomaev2_distill_amp.trt"
 max_batch_size: 8
 
 dynamic_batching {

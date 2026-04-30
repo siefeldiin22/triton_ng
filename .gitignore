@@ -248,3 +248,4 @@ checkpoints/
 !model_export_scripts/*.log
 model_export_scripts/models
 model_export_scripts/exported_models
+model_export_scripts/scripts/exported_models

@@ -170,30 +170,36 @@ def _download_pp_det_onnx(target_path: Path) -> Path:
 # Per-model export wrappers
 # ---------------------------------------------------------------------------
 
-def export_iwpod(output_dir: Path, device: int, precision: str = "fp16") -> None:
+def export_iwpod(output_dir: Path, device: int, precision: str = "fp16", fast: bool = False) -> None:
     sub_dir = output_dir / "iwpod"
-    _run(
-        SCRIPT_DIR / "iwpod_export.py",
-        [
-            "--actions", "export",
-            "--export_dir", str(sub_dir),
-            "--model_name", "iwpod_bs16_480x640",
-            "--max_batch", "16",
-            "--opt_h", "480",
-            "--opt_w", "640",
-            "--max_h", "640",
-            "--max_w", "640",
-            "--trt_workspace_mb", "512",
-            "--trt_builder_opt_level", "2",
-            "--device", str(device),
-            "--precision", precision,
-        ],
-    )
+    extra = [
+        "--actions", "export",
+        "--export_dir", str(sub_dir),
+        "--model_name", "iwpod_bs16_480x640",
+        "--max_batch", "16",
+        "--opt_h", "480",
+        "--opt_w", "640",
+        "--max_h", "640",
+        "--max_w", "640",
+        "--trt_workspace_mb", "512",
+        "--trt_builder_opt_level", "0" if fast else "2",
+        "--device", str(device),
+        "--precision", precision,
+    ]
+    if fast:
+        extra.append("--fast")
+    _run(SCRIPT_DIR / "iwpod_export.py", extra)
     # Keep compatibility if older exporter wrote .trt
     _rename_trt_to_engine(sub_dir / "iwpod_bs16_480x640")
 
 
-def export_pp_det(output_dir: Path, device: int, onnx_path: str | None, precision: str = "fp16") -> None:
+def export_pp_det(
+    output_dir: Path,
+    device: int,
+    onnx_path: str | None,
+    precision: str = "fp16",
+    fast: bool = False,
+) -> None:
     sub_dir = output_dir / "pp_det"
     resolved_onnx: Path | None = Path(onnx_path).expanduser().resolve() if onnx_path else None
 
@@ -202,63 +208,63 @@ def export_pp_det(output_dir: Path, device: int, onnx_path: str | None, precisio
         resolved_onnx = _download_pp_det_onnx(sub_dir / "pp_det_b16.onnx")
 
     extra = ["--onnx_path", str(resolved_onnx)]
-    _run(
-        SCRIPT_DIR / "ppocrv5_det_export.py",
-        [
-            "--actions", "export",
-            "--export_dir", str(sub_dir),
-            "--model_name", "pp_det_b16",
-            "--device", str(device),
-            "--precision", precision,
-            *extra,
-        ],
-    )
+    cmd = [
+        "--actions", "export",
+        "--export_dir", str(sub_dir),
+        "--model_name", "pp_det_b16",
+        "--device", str(device),
+        "--precision", precision,
+        *extra,
+    ]
+    if fast:
+        cmd.append("--fast")
+    _run(SCRIPT_DIR / "ppocrv5_det_export.py", cmd)
     # pp_det Triton config expects pp_det_b16.trt
 
 
-def export_trocr(output_dir: Path, device: int, precision: str = "fp16") -> None:
+def export_trocr(output_dir: Path, device: int, precision: str = "fp16", fast: bool = False) -> None:
     sub_dir = output_dir / "trocr"
 
     # --- encoder ---
-    _run(
-        SCRIPT_DIR / "trocr_encoder_export.py",
-        [
-            "--actions", "export",
-            "--export_dir", str(sub_dir),
-            "--model_name", "trocr_encoder_b32_fp16",
-            "--max_batch", "32",
-            "--device", str(device),
-            "--precision", precision,
-        ],
-    )
+    cmd = [
+        "--actions", "export",
+        "--export_dir", str(sub_dir),
+        "--model_name", "trocr_encoder_b32_fp16",
+        "--max_batch", "32",
+        "--device", str(device),
+        "--precision", precision,
+    ]
+    if fast:
+        cmd.append("--fast")
+    _run(SCRIPT_DIR / "trocr_encoder_export.py", cmd)
     _rename_trt_to_engine(sub_dir / "trocr_encoder_b32_fp16")
 
     # --- decoder init ---
-    _run(
-        SCRIPT_DIR / "trocr_decoder_init_export.py",
-        [
-            "--actions", "export",
-            "--export_dir", str(sub_dir),
-            "--model_name", "decoder_init_b32_fp16",
-            "--max_batch", "32",
-            "--device", str(device),
-            "--precision", precision,
-        ],
-    )
+    cmd = [
+        "--actions", "export",
+        "--export_dir", str(sub_dir),
+        "--model_name", "decoder_init_b32_fp16",
+        "--max_batch", "32",
+        "--device", str(device),
+        "--precision", precision,
+    ]
+    if fast:
+        cmd.append("--fast")
+    _run(SCRIPT_DIR / "trocr_decoder_init_export.py", cmd)
     _rename_trt_to_engine(sub_dir / "decoder_init_b32_fp16")
 
     # --- decoder step ---
-    _run(
-        SCRIPT_DIR / "trocr_decoder_step_export.py",
-        [
-            "--actions", "export",
-            "--export_dir", str(sub_dir),
-            "--model_name", "decoder_step_b32_fp16",
-            "--max_batch", "32",
-            "--device", str(device),
-            "--precision", precision,
-        ],
-    )
+    cmd = [
+        "--actions", "export",
+        "--export_dir", str(sub_dir),
+        "--model_name", "decoder_step_b32_fp16",
+        "--max_batch", "32",
+        "--device", str(device),
+        "--precision", precision,
+    ]
+    if fast:
+        cmd.append("--fast")
+    _run(SCRIPT_DIR / "trocr_decoder_step_export.py", cmd)
     _rename_trt_to_engine(sub_dir / "decoder_step_b32_fp16")
 
 
@@ -304,6 +310,11 @@ def parse_args() -> argparse.Namespace:
         default="fp16",
         help="TensorRT engine precision for all ANPR models (default: fp16).",
     )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Enable fast TensorRT build mode (lower optimization/timing iterations).",
+    )
     return parser.parse_args()
 
 
@@ -313,13 +324,13 @@ def main() -> None:
     selected = set(args.models)
 
     if "iwpod" in selected:
-        export_iwpod(args.output_dir, args.device, args.precision)
+        export_iwpod(args.output_dir, args.device, args.precision, fast=args.fast)
 
     if "pp_det" in selected:
-        export_pp_det(args.output_dir, args.device, args.pp_det_onnx, args.precision)
+        export_pp_det(args.output_dir, args.device, args.pp_det_onnx, args.precision, fast=args.fast)
 
     if "trocr" in selected:
-        export_trocr(args.output_dir, args.device, args.precision)
+        export_trocr(args.output_dir, args.device, args.precision, fast=args.fast)
 
     # ── copy guidance ────────────────────────────────────────────────────────
     out = args.output_dir

@@ -1,5 +1,6 @@
 import argparse
 import logging
+import os
 import pprint
 import subprocess
 from pathlib import Path
@@ -40,6 +41,12 @@ _PRECISION_FLAGS: dict[str, list[str]] = {
     "int8":  ["--int8"],
     "int16": ["--int16"],
 }
+
+_FAST_TRT_FLAGS = [
+    "--builderOptimizationLevel=0",
+    "--minTiming=1",
+    "--avgTiming=1",
+]
 
 
 def get_export_device():
@@ -180,6 +187,7 @@ def run_export(device_index, export_dir, model_name, precision: str = "fp16", ba
             f"--device={device_index}",
             "--skipInference",
             *_PRECISION_FLAGS.get(precision, ["--fp16"]),
+            *(_FAST_TRT_FLAGS if os.environ.get("TRT_FAST_MODE") == "1" else []),
         ],
         capture_output=True,
         text=True,
@@ -351,7 +359,15 @@ if __name__ == "__main__":
         default=16,
         help="TensorRT optimization/profile batch size for export (default: 16).",
     )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Enable fast TensorRT build mode (lower optimization/timing iterations).",
+    )
     args = parser.parse_args()
+
+    if args.fast:
+        os.environ["TRT_FAST_MODE"] = "1"
 
     actions = args.actions
     if not actions:

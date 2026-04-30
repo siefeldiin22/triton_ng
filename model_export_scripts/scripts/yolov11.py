@@ -15,6 +15,12 @@ _PRECISION_FLAGS: dict[str, list[str]] = {
     "int16": ["--int16"],
 }
 
+_FAST_TRT_FLAGS = [
+    "--builderOptimizationLevel=0",
+    "--minTiming=1",
+    "--avgTiming=1",
+]
+
 # scp <user.name>@10.20.0.30:/home/ai-team/microspot-ai/police-deployment/triton_server/notebooks/scene-analysis-finetuning/models/fire_n_drone.pt .
 # model = YOLO("../models/PPE_YOLO11L.pt") # ppe
 
@@ -57,11 +63,18 @@ def parse_args() -> argparse.Namespace:
         default="fp16",
         help="TensorRT engine precision (default: fp16).",
     )
+    p.add_argument(
+        "--fast",
+        action="store_true",
+        help="Enable fast TensorRT build mode (lower optimization/timing iterations).",
+    )
     return p.parse_args()
 
 
 def main() -> None:
     args = parse_args()
+    if args.fast:
+        os.environ["TRT_FAST_MODE"] = "1"
 
     model_name = args.model_name or args.pt_path.stem
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -98,6 +111,7 @@ def main() -> None:
             f"--optShapes=images:4x3x{args.imgsz}x{args.imgsz}",
             f"--maxShapes=images:16x3x{args.imgsz}x{args.imgsz}",
             *_PRECISION_FLAGS.get(args.precision, ["--fp16"]),
+            *(_FAST_TRT_FLAGS if os.environ.get("TRT_FAST_MODE") == "1" else []),
         ],
         env=trtexec_env,
         capture_output=True,

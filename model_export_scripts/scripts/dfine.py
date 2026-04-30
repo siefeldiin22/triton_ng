@@ -60,6 +60,12 @@ _PRECISION_FLAGS: dict[str, list[str]] = {
     "int16": ["--int16"],
 }
 
+_FAST_TRT_FLAGS = [
+    "--builderOptimizationLevel=0",
+    "--minTiming=1",
+    "--avgTiming=1",
+]
+
 
 class DFINE_Model(torch.nn.Module):
     def __init__(self, model_name):
@@ -117,6 +123,7 @@ def run_export(device_index, export_dir, model_name, precision: str = "fp16"):
             f"--device={device_index}",
             "--skipInference",
             *_PRECISION_FLAGS.get(precision, ["--fp16"]),
+            *(_FAST_TRT_FLAGS if os.environ.get("TRT_FAST_MODE") == "1" else []),
         ],
         capture_output=True,
         text=True,
@@ -276,7 +283,15 @@ if __name__ == "__main__":
         default="fp16",
         help="TensorRT engine precision (default: fp16).",
     )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Enable fast TensorRT build mode (lower optimization/timing iterations).",
+    )
     args = parser.parse_args()
+
+    if args.fast:
+        os.environ["TRT_FAST_MODE"] = "1"
 
     actions = args.actions
     if not actions:

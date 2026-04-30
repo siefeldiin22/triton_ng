@@ -1,4 +1,5 @@
 import argparse
+import os
 import subprocess
 from pathlib import Path
 
@@ -19,6 +20,12 @@ _PRECISION_FLAGS: dict[str, list[str]] = {
     "int8":  ["--int8"],
     "int16": ["--int16"],
 }
+
+_FAST_TRT_FLAGS = [
+    "--builderOptimizationLevel=0",
+    "--minTiming=1",
+    "--avgTiming=1",
+]
 
 
 def run_cmd(cmd):
@@ -67,6 +74,7 @@ def export_siglip_text(model_id, output_trt_path, precision: str = "fp16"):
             f"--device={DEVICE_INDEX}",
             "--skipInference",
             *_PRECISION_FLAGS.get(precision, ["--fp16"]),
+            *(_FAST_TRT_FLAGS if os.environ.get("TRT_FAST_MODE") == "1" else []),
         ]
     )
 
@@ -110,6 +118,7 @@ def export_siglip_vision(model_id, output_trt_path, precision: str = "fp16"):
             f"--device={DEVICE_INDEX}",
             "--skipInference",
             *_PRECISION_FLAGS.get(precision, ["--fp16"]),
+            *(_FAST_TRT_FLAGS if os.environ.get("TRT_FAST_MODE") == "1" else []),
         ]
     )
 
@@ -122,7 +131,14 @@ def main():
         default="fp16",
         help="TensorRT engine precision (default: fp16).",
     )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Enable fast TensorRT build mode (lower optimization/timing iterations).",
+    )
     args = parser.parse_args()
+    if args.fast:
+        os.environ["TRT_FAST_MODE"] = "1"
     precision = args.precision
 
     TMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -132,19 +148,20 @@ def main():
     vision_v1 = ROOT / "model_repository" / "siglip_vision_v1" / "1" / "siglip_vision_v1.trt"
     vision_v2 = ROOT / "model_repository" / "siglip_vision_v2" / "1" / "siglip_vision_v2.trt"
 
-    export_siglip_text("google/siglip-so400m-patch14-384", text_v1, precision)
-    export_siglip_text("google/siglip2-large-patch16-384", text_v2, precision)
+    # export_siglip_text("google/siglip-so400m-patch14-384", text_v1, precision)
+    # export_siglip_text("google/siglip2-large-patch16-384", text_v2, precision)
+    
+    # export_siglip_vision("google/siglip2-large-patch16-384", vision_v2, precision)
     export_siglip_vision("google/siglip-so400m-patch14-384", vision_v1, precision)
-    export_siglip_vision("google/siglip2-large-patch16-384", vision_v2, precision)
 
     # Reuse v1 vision engine for pipeline aliases expected by config files.
-    siglip_vision_alias = ROOT / "model_repository" / "siglip_vision" / "1" / "hf_siglip_vision_encoder_fp16.trt"
+    # siglip_vision_alias = ROOT / "model_repository" / "siglip_vision" / "1" / "hf_siglip_vision_encoder_fp16.trt"
     siglip_step2_alias = ROOT / "model_repository" / "siglip_step=2_embeddings" / "1" / "siglip_vision_v1.trt"
 
-    siglip_vision_alias.parent.mkdir(parents=True, exist_ok=True)
+    # siglip_vision_alias.parent.mkdir(parents=True, exist_ok=True)
     siglip_step2_alias.parent.mkdir(parents=True, exist_ok=True)
 
-    siglip_vision_alias.write_bytes(vision_v1.read_bytes())
+    # siglip_vision_alias.write_bytes(vision_v1.read_bytes())
     siglip_step2_alias.write_bytes(vision_v1.read_bytes())
 
     print("SigLIP exports complete.")

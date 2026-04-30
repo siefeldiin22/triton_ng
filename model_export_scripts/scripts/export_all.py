@@ -104,7 +104,15 @@ def _require(path: Path, label: str) -> bool:
 # Per-group export + deploy
 # ---------------------------------------------------------------------------
 
-def export_anpr(output_dir: Path, triton_repo: Path, device: int, pp_det_onnx: str | None, skip_if_exist: bool = False, precision: str = "fp16") -> None:
+def export_anpr(
+    output_dir: Path,
+    triton_repo: Path,
+    device: int,
+    pp_det_onnx: str | None,
+    skip_if_exist: bool = False,
+    precision: str = "fp16",
+    fast: bool = False,
+) -> None:
     # Target files in the repo
     targets = [
         triton_repo / "iwpod_trt" / "1" / "iwpod_bs16_480x640.engine",
@@ -128,6 +136,8 @@ def export_anpr(output_dir: Path, triton_repo: Path, device: int, pp_det_onnx: s
         "--output_dir", str(anpr_dir),
         "--precision", precision,
     ]
+    if fast:
+        extra.append("--fast")
     if pp_det_onnx:
         extra += ["--pp_det_onnx", pp_det_onnx]
 
@@ -154,7 +164,14 @@ def export_anpr(output_dir: Path, triton_repo: Path, device: int, pp_det_onnx: s
             _copy(eng, triton_repo / "TrOCR")
 
 
-def export_dfine(output_dir: Path, triton_repo: Path, device: int, skip_if_exist: bool = False, precision: str = "fp16") -> None:
+def export_dfine(
+    output_dir: Path,
+    triton_repo: Path,
+    device: int,
+    skip_if_exist: bool = False,
+    precision: str = "fp16",
+    fast: bool = False,
+) -> None:
     target = triton_repo / "dfine_step=2_detection" / "1" / "dfine-xlarge-obj365.trt"
     if skip_if_exist and target.exists():
         print("[SKIP] D-FINE target already exists. Skipping export.")
@@ -164,23 +181,30 @@ def export_dfine(output_dir: Path, triton_repo: Path, device: int, skip_if_exist
     """
     dfine_dir = output_dir / "dfine"
 
-    _run(
-        SCRIPT_DIR / "dfine.py",
-        [
-            "--actions", "export",
-            "--device", str(device),
-            "--export_dir", str(dfine_dir),
-            "--model_name", "dfine-xlarge-obj365",
-            "--precision", precision,
-        ],
-    )
+    extra = [
+        "--actions", "export",
+        "--device", str(device),
+        "--export_dir", str(dfine_dir),
+        "--model_name", "dfine-xlarge-obj365",
+        "--precision", precision,
+    ]
+    if fast:
+        extra.append("--fast")
+    _run(SCRIPT_DIR / "dfine.py", extra)
 
     engine = dfine_dir / "dfine-xlarge-obj365.trt"
     if _require(engine, "dfine"):
         _copy(engine, triton_repo / "dfine_step=2_detection" / "1")
 
 
-def export_owl(output_dir: Path, triton_repo: Path, device: int, skip_if_exist: bool = False, precision: str = "fp16") -> None:
+def export_owl(
+    output_dir: Path,
+    triton_repo: Path,
+    device: int,
+    skip_if_exist: bool = False,
+    precision: str = "fp16",
+    fast: bool = False,
+) -> None:
     target = triton_repo / "owlv2_step=2_detection" / "1" / "owlv2_dynamic_prompts_fp16.trt"
     if skip_if_exist and target.exists():
         print("[SKIP] OWL target already exists. Skipping export.")
@@ -190,23 +214,29 @@ def export_owl(output_dir: Path, triton_repo: Path, device: int, skip_if_exist: 
     """
     owl_dir = output_dir / "owl"
 
-    _run(
-        SCRIPT_DIR / "owlv2.py",
-        [
-            "--actions", "export",
-            "--device", str(device),
-            "--export_dir", str(owl_dir),
-            "--model_name", "owlv2_dynamic_prompts_fp16",
-            "--precision", precision,
-        ],
-    )
+    extra = [
+        "--actions", "export",
+        "--device", str(device),
+        "--export_dir", str(owl_dir),
+        "--model_name", "owlv2_dynamic_prompts_fp16",
+        "--precision", precision,
+    ]
+    if fast:
+        extra.append("--fast")
+    _run(SCRIPT_DIR / "owlv2.py", extra)
 
     engine = owl_dir / "owlv2_dynamic_prompts_fp16.trt"
     if _require(engine, "owl"):
         _copy(engine, triton_repo / "owlv2_step=2_detection" / "1")
 
 
-def export_siglip(triton_repo: Path, device: int, skip_if_exist: bool = False, precision: str = "fp16") -> None:
+def export_siglip(
+    triton_repo: Path,
+    device: int,
+    skip_if_exist: bool = False,
+    precision: str = "fp16",
+    fast: bool = False,
+) -> None:
     expected = [
         triton_repo / "siglip_text" / "1" / "hf_siglip_text_encoder.trt",
         triton_repo / "siglip_text_v2" / "1" / "siglip_text_v2.trt",
@@ -227,7 +257,10 @@ def export_siglip(triton_repo: Path, device: int, skip_if_exist: bool = False, p
     # which resolves to REPO_ROOT when run from SCRIPT_DIR.  Pass device via
     # the DEVICE_INDEX constant workaround (the script does not accept CLI args
     # for device), so we patch nothing and just run it.
-    _run(SCRIPT_DIR / "export_siglip_required.py", ["--precision", precision])
+    extra = ["--precision", precision]
+    if fast:
+        extra.append("--fast")
+    _run(SCRIPT_DIR / "export_siglip_required.py", extra)
 
     # Confirm expected files landed in the right places.
     for p in expected:
@@ -245,6 +278,7 @@ def export_yolov11(
     model_name: str = "Fire_Smoke",
     skip_if_exist: bool = True,
     precision: str = "fp16",
+    fast: bool = False,
 ) -> None:
     yolo_dir = output_dir / "yolov11"
     target = triton_repo / "yolofd_step=2_detection" / "1" / "Fire_Smoke.trt"
@@ -252,21 +286,28 @@ def export_yolov11(
     if skip_if_exist and target.exists():
         print("[SKIP] YOLOv11 target already exists. Skipping export.")
         return
-    _run(
-        SCRIPT_DIR / "yolov11.py",
-        [
-            "--pt_path", str(pt_path),
-            "--output_dir", str(yolo_dir),
-            "--model_name", str(model_name),
-            "--precision", precision,
-        ],
-    )
+    extra = [
+        "--pt_path", str(pt_path),
+        "--output_dir", str(yolo_dir),
+        "--model_name", str(model_name),
+        "--precision", precision,
+    ]
+    if fast:
+        extra.append("--fast")
+    _run(SCRIPT_DIR / "yolov11.py", extra)
     engine = yolo_dir / f"{model_name}.trt"
     if _require(engine, "yolov11"):
         _copy(engine, triton_repo / "yolofd_step=2_detection" / "1", rename="Fire_Smoke.trt")
 
 
-def export_videomae(output_dir: Path, triton_repo: Path, device: int, skip_if_exist: bool = False, precision: str = "fp16") -> None:
+def export_videomae(
+    output_dir: Path,
+    triton_repo: Path,
+    device: int,
+    skip_if_exist: bool = False,
+    precision: str = "fp16",
+    fast: bool = False,
+) -> None:
     target = triton_repo / "videomae_step=2_classification" / "1" / "videomaev2_distill_amp.trt"
     if skip_if_exist and target.exists():
         print("[SKIP] VideoMAE target already exists. Skipping export.")
@@ -274,16 +315,16 @@ def export_videomae(output_dir: Path, triton_repo: Path, device: int, skip_if_ex
     """Export VideoMAEv2 distill and deploy to videomae_step=2_classification."""
     videomae_dir = output_dir / "videomae"
 
-    _run(
-        SCRIPT_DIR / "videomaev2_distill.py",
-        [
-            "--actions", "export",
-            "--device", str(device),
-            "--export_dir", str(videomae_dir),
-            "--model_name", "videomaev2_distill_amp",
-            "--precision", precision,
-        ],
-    )
+    extra = [
+        "--actions", "export",
+        "--device", str(device),
+        "--export_dir", str(videomae_dir),
+        "--model_name", "videomaev2_distill_amp",
+        "--precision", precision,
+    ]
+    if fast:
+        extra.append("--fast")
+    _run(SCRIPT_DIR / "videomaev2_distill.py", extra)
 
     engine = videomae_dir / "videomaev2_distill_amp.trt"
     if _require(engine, "videomae"):
@@ -357,6 +398,11 @@ def parse_args() -> argparse.Namespace:
         default="fp16",
         help="TensorRT engine precision for all models (default: fp16).",
     )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Enable fast TensorRT build mode (lower optimization/timing iterations).",
+    )
     return parser.parse_args()
 
 
@@ -373,6 +419,7 @@ def main() -> None:
     print(f"\n{'='*64}")
     print(f"  Triton Export — groups: {sorted(selected)}")
     print(f"  Device : cuda:{args.device}")
+    print(f"  Fast   : {args.fast}")
     print(f"  Outputs: {args.output_dir}")
     print(f"  Repo   : {args.triton_repo}")
     print(f"{'='*64}")
@@ -389,37 +436,80 @@ def main() -> None:
     if "anpr" in selected:
         _attempt(
             "anpr",
-            lambda: export_anpr(args.output_dir, args.triton_repo, args.device, args.pp_det_onnx, args.skip_if_exist, precision=args.precision),
+            lambda: export_anpr(
+                args.output_dir,
+                args.triton_repo,
+                args.device,
+                args.pp_det_onnx,
+                args.skip_if_exist,
+                precision=args.precision,
+                fast=args.fast,
+            ),
         )
 
     if "dfine" in selected:
         _attempt(
             "dfine",
-            lambda: export_dfine(args.output_dir, args.triton_repo, args.device, args.skip_if_exist, precision=args.precision),
+            lambda: export_dfine(
+                args.output_dir,
+                args.triton_repo,
+                args.device,
+                args.skip_if_exist,
+                precision=args.precision,
+                fast=args.fast,
+            ),
         )
 
     if "owl" in selected:
         _attempt(
             "owl",
-            lambda: export_owl(args.output_dir, args.triton_repo, args.device, args.skip_if_exist, precision=args.precision),
+            lambda: export_owl(
+                args.output_dir,
+                args.triton_repo,
+                args.device,
+                args.skip_if_exist,
+                precision=args.precision,
+                fast=args.fast,
+            ),
         )
 
     if "siglip" in selected:
         _attempt(
             "siglip",
-            lambda: export_siglip(args.triton_repo, args.device, args.skip_if_exist, precision=args.precision),
+            lambda: export_siglip(
+                args.triton_repo,
+                args.device,
+                args.skip_if_exist,
+                precision=args.precision,
+                fast=args.fast,
+            ),
         )
 
     if "videomae" in selected:
         _attempt(
             "videomae",
-            lambda: export_videomae(args.output_dir, args.triton_repo, args.device, args.skip_if_exist, precision=args.precision),
+            lambda: export_videomae(
+                args.output_dir,
+                args.triton_repo,
+                args.device,
+                args.skip_if_exist,
+                precision=args.precision,
+                fast=args.fast,
+            ),
         )
 
     if "yolov11" in selected:
         _attempt(
             "yolov11",
-            lambda: export_yolov11(args.output_dir, args.triton_repo, args.device, args.yolo_pt, skip_if_exist=args.skip_if_exist, precision=args.precision),
+            lambda: export_yolov11(
+                args.output_dir,
+                args.triton_repo,
+                args.device,
+                args.yolo_pt,
+                skip_if_exist=args.skip_if_exist,
+                precision=args.precision,
+                fast=args.fast,
+            ),
         )
 
     # ── summary ──────────────────────────────────────────────────────────────

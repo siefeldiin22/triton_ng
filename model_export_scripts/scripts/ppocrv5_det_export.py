@@ -6,6 +6,7 @@
 import argparse
 import json
 import logging
+import os
 import platform
 import pprint
 import shutil
@@ -476,6 +477,15 @@ def build_trt_engine(
             f"--saveEngine={trt_path}",
             f"--device={device_index}",
             *_PRECISION_FLAGS.get(precision, ["--fp16"]),
+            *(
+                [
+                    "--builderOptimizationLevel=0",
+                    "--minTiming=1",
+                    "--avgTiming=1",
+                ]
+                if os.environ.get("TRT_FAST_MODE") == "1"
+                else []
+            ),
         ],
         capture_output=True,
         text=True,
@@ -883,8 +893,15 @@ if __name__ == "__main__":
         default="fp16",
         help="TensorRT engine precision (default: fp16).",
     )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Enable fast TensorRT build mode (lower optimization/timing iterations).",
+    )
 
     args = parser.parse_args()
+    if args.fast:
+        os.environ["TRT_FAST_MODE"] = "1"
     main(
         device_index=args.device,
         export_dir=args.export_dir,

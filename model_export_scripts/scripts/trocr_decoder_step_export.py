@@ -17,6 +17,7 @@ import argparse
 import importlib
 import json
 import logging
+import os
 import platform
 import pprint
 import re
@@ -499,6 +500,15 @@ def build_trt_engine(
         f"--device={device_index}",
         "--memPoolSize=workspace:512",
         *_PRECISION_FLAGS.get(precision, ["--fp16"]),
+        *(
+            [
+                "--builderOptimizationLevel=0",
+                "--minTiming=1",
+                "--avgTiming=1",
+            ]
+            if os.environ.get("TRT_FAST_MODE") == "1"
+            else []
+        ),
     ]
 
     logger.info("Building TensorRT decoder_step engine…")
@@ -882,6 +892,11 @@ if __name__ == "__main__":
         default="fp16",
         help="TensorRT engine precision (default: fp16).",
     )
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Enable fast TensorRT build mode (lower optimization/timing iterations).",
+    )
     parser.add_argument("--opset", type=int, default=17)
     parser.add_argument(
         "--actions",
@@ -891,6 +906,8 @@ if __name__ == "__main__":
     )
 
     args = parser.parse_args()
+    if args.fast:
+        os.environ["TRT_FAST_MODE"] = "1"
 
     cfg = DecoderStepConfig(
         model_id=args.model_id,

@@ -5,6 +5,6 @@ Local (self-contained) library used by Triton Python backend model `anpr_pipelin
 Contains:
 - pipeline orchestration
 - BLS helper
-- stages (iwpod/ppdet/trocr/postprocess)
+- stages (iwpod/ppdet/trocr/fast_plate_ocr/postprocess)
 - utils (image/boxes/strings)
 """

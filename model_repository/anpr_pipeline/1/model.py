@@ -38,8 +38,9 @@ class TritonPythonModel:
 
         from anpr_lib.pipeline_batch import ANPRPipeline
 
-        # Optional: read submodel names from cfg later
-        cfg["trocr"]["device_id"] = device_id
+        # Keep device propagation for optional TrOCR backend.
+        if "trocr" in cfg and isinstance(cfg["trocr"], dict):
+            cfg["trocr"]["device_id"] = device_id
         self.pipeline = ANPRPipeline(cfg)
 
     def execute(

@@ -9,6 +9,7 @@ from anpr_lib.bls import BLSRunner
 from anpr_lib.stages.iwpod_stage_batch import IwpodStage
 from anpr_lib.stages.ppdet_stage_batch import PPDetStage
 from anpr_lib.stages.trocr_stage_batch import TrOCRStage
+from anpr_lib.stages.fast_plate_ocr_stage_batch import FastPlateOCRStage
 from anpr_lib.stages.postprocess_stage_batch import PostProcessStage
 
 from anpr_lib.utils.image import _clip_xyxy, _project_bbox_from_crop_to_frame, _crop_car
@@ -90,7 +91,13 @@ class ANPRPipeline:
         # stage objects
         self.stage_iwpod = IwpodStage(self.cfg, self.bls)
         self.stage_ppdet = PPDetStage(self.cfg, self.bls)
-        self.stage_trocr = TrOCRStage(self.cfg, self.bls)
+
+        ocr_backend = str((self.cfg or {}).get("app", {}).get("ocr_backend", "trocr")).lower()
+        if ocr_backend in {"fast_plate_ocr", "fastplate", "fast_plate"}:
+            self.stage_ocr = FastPlateOCRStage(self.cfg, self.bls)
+        else:
+            self.stage_ocr = TrOCRStage(self.cfg, self.bls)
+
         self.stage_post = PostProcessStage(self.cfg)
 
         self.cropping_t = []
@@ -211,15 +218,14 @@ class ANPRPipeline:
                         polys_pp[j] = [_full_plate_poly(pw, ph)]
 
                 t1 = time.time()
-                # -------------------- 3) TrOCR (BATCH over plates+polys) --------------------
-                # expects your updated TrOCRStage with run_batch_plates(...)
-                if hasattr(self.stage_trocr, "run_batch_plates"):
-                    texts_pp, scores_pp = self.stage_trocr.run_batch_plates(plates, polys_pp)
+                # -------------------- 3) OCR (BATCH over plates+polys) --------------------
+                if hasattr(self.stage_ocr, "run_batch_plates"):
+                    texts_pp, scores_pp = self.stage_ocr.run_batch_plates(plates, polys_pp)
                 else:
                     # fallback: per-plate
                     texts_pp, scores_pp = [], []
                     for plate_img, polys in zip(plates, polys_pp):
-                        t, s = self.stage_trocr.run(plate_img, polys)
+                        t, s = self.stage_ocr.run(plate_img, polys)
                         texts_pp.append(t)
                         scores_pp.append(s)
 

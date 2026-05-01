@@ -1,0 +1,13 @@
+name: "trocr_decoder_step"
+backend: "tensorrt"
+max_batch_size: 0
+
+# decoder_step: input_ids [B,1] + 48 past_* KV tensors
+# -> logits [B,1,50265] + 48 present_* KV tensors (autoregressive step)
+instance_group: [
+  {
+    kind: KIND_GPU
+    count: 4
+  }
+    
+]

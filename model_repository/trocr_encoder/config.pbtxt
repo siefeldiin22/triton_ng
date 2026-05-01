@@ -1,0 +1,12 @@
+name: "trocr_encoder"
+backend: "tensorrt"
+max_batch_size: 0
+
+# Shapes inferred from engine (strict_model_config=0 will auto-complete all I/O)
+# encoder: pixel_values [B,3,384,384] -> encoder_hidden_states [B,577,768]
+instance_group: [
+  {
+    kind: KIND_GPU
+    count: 4
+  }
+]

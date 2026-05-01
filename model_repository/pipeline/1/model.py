@@ -290,14 +290,7 @@ class TritonPythonModel:
 
         stage2_tasks = []
         stage2_names = []
-        if enabled_models[SIGLIP_MODEL_NAME]:
-            req = pb_utils.InferenceRequest(
-                model_name=SIGLIP_MODEL_NAME,
-                requested_output_names=["pooler_output"],
-                inputs=[build_frame_tensor("frame", cropped_frame_np)],
-            )
-            stage2_tasks.append(req.async_exec())
-            stage2_names.append("siglip")
+        
         if enabled_models[MEGATRON_MODEL_NAME]:
             req = pb_utils.InferenceRequest(
                 model_name=MEGATRON_MODEL_NAME,
@@ -315,6 +308,7 @@ class TritonPythonModel:
                 if res.has_error():
                     raise RuntimeError(res.error().message())
                 if name == "siglip":
+                    pass  # siglip is run on the whole frame, so its outputs are handled in the main stage1 loop above
                     out["siglip_output"] = _to_numpy(pb_utils.get_output_tensor_by_name(res, "pooler_output")).astype(np.float32, copy=False)
                 elif name == "megatron":
                     out["megatron_bboxes"] = _to_numpy(pb_utils.get_output_tensor_by_name(res, "bboxes")).astype(np.int32, copy=False)
@@ -356,13 +350,14 @@ class TritonPythonModel:
                     error=pb_utils.TritonError(f"Unsupported frames rank: {frames.ndim}, expected 4 or 5")
                 )
 
-            # Process batch items sequentially to avoid GPU memory spikes from
-            # launching multiple heavy model chains simultaneously.
-            per_sample_outputs = []
-            for i in range(frames_batch.shape[0]):
-                per_sample_outputs.append(
-                    await self._process_single_sample(frames_batch[i], enabled_models, loop)
-                )
+            # Process all frames concurrently — Triton dynamic batching will group
+            # the parallel dfine/yolo/siglip/videomae calls into efficient GPU batches.
+            per_sample_outputs = list(
+                await asyncio.gather(*[
+                    self._process_single_sample(frames_batch[i], enabled_models, loop)
+                    for i in range(frames_batch.shape[0])
+                ])
+            )
             merged = self._merge_output_maps(per_sample_outputs)
 
             out_tensors = [

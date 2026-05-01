@@ -194,31 +194,7 @@ def export_iwpod(output_dir: Path, device: int, precision: str = "fp16", fast: b
     if fast:
         extra.append("--fast")
 
-    try:
-        _run(SCRIPT_DIR / "iwpod_export.py", extra)
-    except subprocess.CalledProcessError:
-        if not (fast and precision == "fp8"):
-            raise
-
-        # IWPOD is often the first and most memory-sensitive engine in the ANPR chain.
-        # On FP8 OOM/failure, retry with a smaller profile and FP16 to keep the pipeline moving.
-        print("  [WARN] IWPOD FP8 fast export failed; retrying with low-memory FP16 fallback profile.")
-        retry = [
-            "--actions", "export",
-            "--export_dir", str(sub_dir),
-            "--model_name", "iwpod_bs16_480x640",
-            "--max_batch", "1",
-            "--opt_h", "320",
-            "--opt_w", "320",
-            "--max_h", "480",
-            "--max_w", "640",
-            "--trt_workspace_mb", "128",
-            "--trt_builder_opt_level", "0",
-            "--device", str(device),
-            "--precision", "fp16",
-            "--fast",
-        ]
-        _run(SCRIPT_DIR / "iwpod_export.py", retry)
+    _run(SCRIPT_DIR / "iwpod_export.py", extra)
 
     # Keep compatibility if older exporter wrote .trt
     _rename_trt_to_engine(sub_dir / "iwpod_bs16_480x640")

@@ -39,6 +39,36 @@ class BLSRunner:
         self.prefer_cpu_outputs = bool(prefer_cpu_outputs)
 
     # your original numpy path (keep it for IWPOD/PPDet)
+
+        def infer_torch(
+            self,
+            model_name: str,
+            inputs: Dict[str, torch.Tensor],
+            outputs: List[str],
+            *,
+            model_version: Optional[int] = None,
+        ) -> Dict[str, torch.Tensor]:
+            """BLS call that accepts and returns GPU torch tensors via DLPack."""
+            in_tensors = [_to_pb_tensor(name, t) for name, t in inputs.items()]
+
+            resp = pb_utils.InferenceRequest(
+                model_name=model_name,
+                requested_output_names=outputs,
+                inputs=in_tensors,
+                model_version=-1 if model_version is None else int(model_version),
+            ).exec()
+
+            if resp.has_error():
+                raise RuntimeError(f"[BLS:{model_name}] {resp.error().message()}")
+
+            out: Dict[str, torch.Tensor] = {}
+            for name in outputs:
+                t = pb_utils.get_output_tensor_by_name(resp, name)
+                if t is None:
+                    raise RuntimeError(f"Missing output '{name}' from '{model_name}'")
+                out[name] = _pb_out_to_torch(t)
+            return out
+
     def infer(
         self,
         model_name: str,

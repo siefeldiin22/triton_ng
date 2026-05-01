@@ -2,6 +2,7 @@
 
 app:
   region: "UAE"          # "UAE" | "KSA"
+  ocr_backend: "fast_plate_ocr"  # "trocr" | "fast_plate_ocr"
 
 models:                  # Triton model names (folder names in model_repo)
   iwpod: "iwpod_trt"
@@ -42,13 +43,6 @@ trocr:
   crop_batch: 32
 
 fast_plate_ocr:
-  model_name: /model_repository/fast_plate_ocr_trt/1/cct_s_v1_global.bs32.engine
-  input_name: input
-  output_name: "Identity:0"
-  img_height: 64
-  img_width: 128
-  max_plate_slots: 9
-  alphabet: "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_"
-  pad_char: "_"
+  model_name: "cct-s-v2-global-model"
   num_beams: 1
-  assume_bgr: false
+  crop_batch: 64

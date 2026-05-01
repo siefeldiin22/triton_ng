@@ -41,6 +41,12 @@ MODEL_NAMES = (
     ANPR_MODEL_NAME,
 )
 
+# Keep SigLIP wired in output schema, but disable execution/loading to drop
+# its GPU memory footprint from this deployment.
+DISABLED_MODEL_NAMES = {
+    SIGLIP_MODEL_NAME,
+}
+
 
 def normalize_required_models(required_models: Iterable[str]) -> set[str]:
     return {model.strip() for model in required_models if model and model.strip()}
@@ -48,7 +54,10 @@ def normalize_required_models(required_models: Iterable[str]) -> set[str]:
 
 def ensure_models_loaded(required_models: Iterable[str]) -> Dict[str, bool]:
     requested = normalize_required_models(required_models)
-    enabled_models = {model_name: model_name in requested for model_name in MODEL_NAMES}
+    enabled_models = {
+        model_name: (model_name in requested and model_name not in DISABLED_MODEL_NAMES)
+        for model_name in MODEL_NAMES
+    }
 
     for model_name, is_enabled in enabled_models.items():
         if is_enabled and not pb_utils.is_model_ready(model_name):

@@ -1,9 +1,9 @@
 name: "iwpod_trt"
 backend: "tensorrt"
-max_batch_size: 16
+max_batch_size: 8
 
 dynamic_batching {
-  preferred_batch_size: [4, 8, 16]
+  preferred_batch_size: [4, 8]
 }
 
 input: [
@@ -25,7 +25,7 @@ output: [
 instance_group: [
   {
     kind: KIND_GPU
-    count: 1
+    count: 4
   }
 ]
 

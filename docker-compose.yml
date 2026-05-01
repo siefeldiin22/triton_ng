@@ -24,7 +24,12 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
     tty: true
     stdin_open: true
-      
+
+    environment:
+      - USE_TF=0
+      - NVIDIA_VISIBLE_DEVICES=1
+      - CUDA_VISIBLE_DEVICES=1
+
     command:
       - bash
       - -lc
@@ -32,7 +37,8 @@ services:
         set -e
         export PATH=/usr/src/tensorrt/bin:$$PATH
         export TRTEXEC_PATH=/usr/src/tensorrt/bin/trtexec
-        python3 /workspace/model_export_scripts/scripts/export_all.py --skip_if_exist --precision fp8 --fast --models anpr dfine siglip videomae yolov11 --device 0 --yolo_pt /workspace/model_export_scripts/models/Fire_Smoke.pt
+        python3 -m pip install -q onnxruntime-gpu==1.20.1 fast-plate-ocr
+        python3 /workspace/model_export_scripts/scripts/export_all.py --skip_if_exist --precision fp8 --fast --models anpr dfine videomae yolov11 --device 0 --yolo_pt /workspace/model_export_scripts/models/Fire_Smoke.pt
         tritonserver \
           --backend-config=python,shm-default-byte-size=16777216 \
           --model-load-thread-count=2 \
@@ -43,12 +49,17 @@ services:
           --load-model=anpr_pipeline \
           --load-model=dfine \
           --load-model=face_analysis_inspireface \
-          --load-model=siglip \
           --load-model=videomae \
           --load-model=yolofd \
           --load-model=pipeline
     
     ipc: host
+    gpus:
+      - driver: nvidia
+        device_ids:
+          - "1"
+        capabilities:
+          - gpu
     # shm_size: "16gb"
     networks:
       - triton_network
@@ -57,7 +68,7 @@ services:
         reservations:
           devices:
             - driver: nvidia
-              device_ids: ['0']
+              device_ids: ['1']
               capabilities:
                 - gpu
                 - video

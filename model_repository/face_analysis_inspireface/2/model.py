@@ -1,55 +1,38 @@
 import os
-from concurrent.futures import ThreadPoolExecutor
-from threading import local as _thread_local
 
-import inspireface as isf
+from insightface.app import FaceAnalysis as InsightFaceAnalysis
 import numpy as np
 import triton_python_backend_utils as pb_utils
 
-opts = isf.HF_ENABLE_FACE_RECOGNITION | isf.HF_ENABLE_FACE_POSE | isf.HF_ENABLE_QUALITY | isf.HF_ENABLE_FACE_ATTRIBUTE
-_tls = _thread_local()
 
-
-def _extract_one(args):
-    image, face = args
-    # Thread-local session: created once per thread, reused thereafter.
-    # ctypes calls release the GIL, so threads run the C backend in parallel
-    # without the IPC / serialization overhead of multiprocessing.
-    if not hasattr(_tls, "session"):
-        _tls.session = isf.InspireFaceSession(opts, isf.HF_DETECT_MODE_ALWAYS_DETECT)
-    return _tls.session.face_feature_extract(image, face)
-
-
-class FaceAnalysis:
+class FaceAnalysisModel:
     def __init__(self):
-        isf.launch("Megatron")
-        self.session = isf.InspireFaceSession(opts, isf.HF_DETECT_MODE_ALWAYS_DETECT)
-        det_thr = 0.2
-        self.session.set_detection_confidence_threshold(det_thr)
-        self.pool = ThreadPoolExecutor(max_workers=os.cpu_count())
+        # Use CUDA provider first; CPU provider is fallback only.
+        providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+        det_size = (
+            int(os.getenv("FACE_DET_SIZE_W", "640")),
+            int(os.getenv("FACE_DET_SIZE_H", "640")),
+        )
+        self.det_thr = float(os.getenv("FACE_DET_THR", "0.2"))
+        self.app = InsightFaceAnalysis(name="buffalo_l", providers=providers)
+        self.app.prepare(ctx_id=0, det_size=det_size)
 
     def predict(self, image):
-        faces = self.session.face_detection(image)
+        faces = self.app.get(image)
+        if not faces:
+            return []
 
-        if len(faces) == 0:
-            return [], [], []
-
-        extends = self.session.face_pipeline(image, faces, isf.HF_ENABLE_QUALITY | isf.HF_ENABLE_FACE_ATTRIBUTE)
-
-        # Threads share memory — no image copy / token reconstruction needed
-        args = [(image, face) for face in faces]
-        features = list(self.pool.map(_extract_one, args))
-
-        return faces, extends, features
-
-    def __del__(self):
-        self.session.release()
-        self.pool.shutdown()
+        kept = []
+        for face in faces:
+            det = float(getattr(face, "det_score", 0.0))
+            if det >= self.det_thr:
+                kept.append(face)
+        return kept
 
 
 class TritonPythonModel:
     def initialize(self, args):
-        self.model = FaceAnalysis()
+        self.model = FaceAnalysisModel()
 
     def execute(self, requests):
         responses = []
@@ -58,20 +41,57 @@ class TritonPythonModel:
             frame = image[0] if image.ndim == 4 else image
             frame = np.ascontiguousarray(frame, dtype=np.uint8)
 
-            faces, extends, embeddings = self.model.predict(frame)
+            faces = self.model.predict(frame)
 
-            bboxes = np.array([face.location for face in faces], dtype=np.int32)
-            det_scores = np.array([face.detection_confidence for face in faces], dtype=np.float32)
-            embeddings = np.array(embeddings, dtype=np.float32)
+            bboxes = []
+            det_scores = []
+            embeddings = []
+            yaw = []
+            pitch = []
+            roll = []
+            quality = []
+            age_bracket = []
+            gender = []
+            race = []
 
-            yaw = np.array([face.yaw for face in faces], dtype=np.float32)
-            pitch = np.array([face.pitch for face in faces], dtype=np.float32)
-            roll = np.array([face.roll for face in faces], dtype=np.float32)
+            for face in faces:
+                bbox = np.asarray(getattr(face, "bbox", []), dtype=np.float32).reshape(-1)
+                if bbox.size < 4:
+                    continue
+                emb = np.asarray(getattr(face, "embedding", []), dtype=np.float32).reshape(-1)
+                if emb.size != 512:
+                    continue
 
-            quality = np.array([ext.quality_confidence for ext in extends], dtype=np.float32)
-            age_bracket = np.array([ext.age_bracket for ext in extends], dtype=np.int32)
-            gender = np.array([ext.gender for ext in extends], dtype=np.int32)
-            race = np.array([ext.race for ext in extends], dtype=np.int32)
+                bboxes.append(bbox[:4].astype(np.int32).tolist())
+                det_scores.append(float(getattr(face, "det_score", 0.0)))
+                embeddings.append(emb.tolist())
+
+                pose = np.asarray(getattr(face, "pose", [0.0, 0.0, 0.0]), dtype=np.float32).reshape(-1)
+                if pose.size >= 3:
+                    yaw.append(float(pose[0]))
+                    pitch.append(float(pose[1]))
+                    roll.append(float(pose[2]))
+                else:
+                    yaw.append(0.0)
+                    pitch.append(0.0)
+                    roll.append(0.0)
+
+                quality.append(0.0)
+                age = int(getattr(face, "age", -1))
+                age_bracket.append(age)
+                gender.append(int(getattr(face, "gender", -1)))
+                race.append(-1)
+
+            bboxes = np.asarray(bboxes, dtype=np.int32).reshape(-1, 4)
+            det_scores = np.asarray(det_scores, dtype=np.float32).reshape(-1)
+            embeddings = np.asarray(embeddings, dtype=np.float32).reshape(-1, 512)
+            yaw = np.asarray(yaw, dtype=np.float32).reshape(-1)
+            pitch = np.asarray(pitch, dtype=np.float32).reshape(-1)
+            roll = np.asarray(roll, dtype=np.float32).reshape(-1)
+            quality = np.asarray(quality, dtype=np.float32).reshape(-1)
+            age_bracket = np.asarray(age_bracket, dtype=np.int32).reshape(-1)
+            gender = np.asarray(gender, dtype=np.int32).reshape(-1)
+            race = np.asarray(race, dtype=np.int32).reshape(-1)
 
             out_tensors = [
                 pb_utils.Tensor("bboxes", bboxes),

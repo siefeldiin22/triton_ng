@@ -81,7 +81,7 @@ def run_export(device_index, export_dir, model_name, precision: str = "fp16"):
     device = get_export_device()
     logger.info(f"Using device for ONNX export: {device}")
     logger.info("Loading DFINE model...")
-    pt_model = DFINE_Model("ustc-community/dfine-xlarge-obj365").eval().to(device)
+    pt_model = DFINE_Model("ustc-community/dfine-medium-obj365").eval().to(device)
     inputs = torch.randn(1, 3, 640, 640).to(device)
     logger.info("Model loaded.")
 
@@ -171,7 +171,7 @@ def run_evaluation(trt_path, pt_model, device_index):
 
     device = torch.device("cuda", device_index)
 
-    processor = AutoImageProcessor.from_pretrained("ustc-community/dfine-xlarge-obj365", use_fast=True)
+    processor = AutoImageProcessor.from_pretrained("ustc-community/dfine-medium-obj365", use_fast=True)
 
     class EvalDataset(Dataset):
         def __init__(self, images_path):
@@ -252,7 +252,7 @@ def main(device_index, export_dir, model_name, actions, precision: str = "fp16")
         if pt_model is None:
             logger.info("Loading DFINE model for evaluation...")
             device = torch.device("cuda", device_index)
-            pt_model = DFINE_Model("ustc-community/dfine-xlarge-obj365").eval().to(device)
+            pt_model = DFINE_Model("ustc-community/dfine-medium-obj365").eval().to(device)
             logger.info("Model loaded.")
         if trt_path is None:
             trt_path = Path(export_dir) / Path(model_name).with_suffix(".trt")
@@ -267,7 +267,7 @@ if __name__ == "__main__":
         "--export_dir", type=str, default=str(cwd / "exported_models"), help="Directory to save exported models"
     )
     parser.add_argument(
-        "--model_name", type=str, default="dfine-xlarge-obj365", help="Name for the exported ONNX and TRT models"
+        "--model_name", type=str, default="dfine-medium-obj365", help="Name for the exported ONNX and TRT models"
     )
     parser.add_argument(
         "--actions",

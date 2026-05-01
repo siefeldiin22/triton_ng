@@ -10,7 +10,7 @@ dynamic_batching {
   # Mirror preprocess: target batch of 8.
   preferred_batch_size: [8]
   # TRT inference is fast (~ms range); keep queue delay short.
-  max_queue_delay_microseconds: 50000
+  max_queue_delay_microseconds: 5000
 }
 
 input [
@@ -30,7 +30,6 @@ output [
 ]
 
 # Single TRT instance: the engine is already highly parallel on-GPU.
-# Multiple instances would compete for GPU memory without throughput gain.
 instance_group [
   {
     count: 1

@@ -11,6 +11,7 @@ from anpr_lib.utils.boxes import clip_bbox
 from anpr_lib.iwpod.label import Label
 from anpr_lib.iwpod.utils import getWH, nms
 from anpr_lib.iwpod.projection_utils import getRectPts, find_T_matrix
+from anpr_lib.iwpod.nms_fast import nms_fast
 
 
 class DLabel(Label):
@@ -131,8 +132,10 @@ class IwpodStage:
         )
         return out
 
-    # ---- your reconstruct/decode functions stay the same ----
-    def _reconstruct_new(self, Iorig, Iresized, Y, out_size, threshold):
+    # ---- reconstruct/decode functions ----
+
+    def _reconstruct_new_original(self, Iorig, Iresized, Y, out_size, threshold):
+        """Original per-cell Python loop — kept for benchmarking comparison."""
         net_stride = 2**4
         side = ((208.0 + 40.0) / 2.0) / net_stride
 
@@ -187,6 +190,86 @@ class IwpodStage:
 
                 crops.append(Ilp)
                 Hs.append(np.asarray(H, dtype=np.float32))
+
+        return final_labels, crops, Hs
+
+    # Fixed base matrix (vxx=vyy=0.5): shape (3,4)
+    # base(0.5,0.5).T = [[-0.5,-0.5,1],[0.5,-0.5,1],[0.5,0.5,1],[-0.5,0.5,1]]
+    # transposed:       [[-0.5,0.5,0.5,-0.5],[-0.5,-0.5,0.5,0.5],[1,1,1,1]]
+    _BASE_MAT = np.array(
+        [[-0.5,  0.5,  0.5, -0.5],
+         [-0.5, -0.5,  0.5,  0.5],
+         [ 1.0,  1.0,  1.0,  1.0]],
+        dtype=np.float64,
+    )
+
+    def _reconstruct_new(self, Iorig, Iresized, Y, out_size, threshold):
+        """Vectorized decode — eliminates the per-cell Python loop."""
+        net_stride = 2**4
+        side = ((208.0 + 40.0) / 2.0) / net_stride
+
+        Probs = Y[..., 0]
+        Affines = Y[..., -6:]
+
+        xx, yy = np.where(Probs > threshold)
+        WH = getWH(Iresized.shape)
+        MN = WH / net_stride  # shape (2,): [W/stride, H/stride]
+
+        labels: List[DLabel] = []
+        if len(xx):
+            # Gather all above-threshold values at once
+            affs  = Affines[xx, yy]          # (N, 6)
+            probs = Probs[xx, yy]             # (N,)
+
+            # Reshape and clamp diagonal in-place
+            A_batch = affs.reshape(-1, 2, 3).copy()  # (N, 2, 3)
+            A_batch[:, 0, 0] = np.maximum(A_batch[:, 0, 0], 0.0)
+            A_batch[:, 1, 1] = np.maximum(A_batch[:, 1, 1], 0.0)
+
+            # pts_batch: (N, 2, 3) @ (3, 4) → (N, 2, 4)
+            pts_batch = A_batch @ self._BASE_MAT
+
+            # Scale and shift by cell center
+            pts_batch *= side
+            # mn = [x+0.5, y+0.5] where x=yy (col), y=xx (row)
+            mn_batch = np.stack([yy + 0.5, xx + 0.5], axis=1)  # (N, 2)
+            pts_batch += mn_batch[:, :, np.newaxis]              # broadcast (N,2,1)
+
+            # Normalise to proportional coords
+            pts_prop_batch = pts_batch / MN[np.newaxis, :, np.newaxis]  # (N, 2, 4)
+
+            for k in range(len(xx)):
+                labels.append(DLabel(0, pts_prop_batch[k], float(probs[k])))
+
+        final_labels = nms_fast(labels, 0.1)
+        crops: List[np.ndarray] = []
+        Hs: List[np.ndarray] = []
+
+        if len(final_labels):
+            final_labels.sort(key=lambda x: x.prob(), reverse=True)
+            WH_orig = getWH(Iorig.shape).reshape((2, 1))
+            W0, H0 = int(WH_orig[0, 0]), int(WH_orig[1, 0])
+            # Destination rectangle for the warped plate (4 corners, float32)
+            dst_pts = np.array(
+                [[0, 0], [out_size[0] - 1, 0],
+                 [out_size[0] - 1, out_size[1] - 1], [0, out_size[1] - 1]],
+                dtype=np.float32,
+            )
+            for label in final_labels:
+                # pts shape (2,4): row0=x_norm, row1=y_norm
+                src_pts = np.stack(
+                    [label.pts[0] * W0, label.pts[1] * H0], axis=1
+                ).astype(np.float32)  # (4,2)
+
+                # cv2.getPerspectiveTransform: analytic 4-point homography, no SVD
+                H = cv2.getPerspectiveTransform(src_pts, dst_pts)
+
+                Ilp = cv2.warpPerspective(
+                    Iorig, H, out_size, flags=cv2.INTER_CUBIC, borderValue=0.0
+                )
+
+                crops.append(Ilp)
+                Hs.append(H.astype(np.float32))
 
         return final_labels, crops, Hs
 

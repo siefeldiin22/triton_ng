@@ -44,6 +44,33 @@ def _run_extract_persons(frame, boxes, labels, scores, num_dets, labels_decoded=
         labels_decoded=labels_decoded,
     )
 
+
+def _pad_boxes_xyxy(boxes: np.ndarray, frame_h: int, frame_w: int,
+                    ratio: float = 0.15, min_pad_px: int = 8) -> np.ndarray:
+    """Pad xyxy boxes for ANPR crops and clamp to image boundaries."""
+    if boxes.size == 0:
+        return boxes.astype(np.int32, copy=False)
+
+    b = boxes.astype(np.float32, copy=True)
+    x1, y1, x2, y2 = b[:, 0], b[:, 1], b[:, 2], b[:, 3]
+    w = np.maximum(1.0, x2 - x1)
+    h = np.maximum(1.0, y2 - y1)
+
+    pad_x = np.maximum(min_pad_px, (w * ratio).astype(np.int32)).astype(np.float32)
+    pad_y = np.maximum(min_pad_px, (h * ratio).astype(np.int32)).astype(np.float32)
+
+    x1 = np.clip(x1 - pad_x, 0, frame_w - 1)
+    y1 = np.clip(y1 - pad_y, 0, frame_h - 1)
+    x2 = np.clip(x2 + pad_x, 0, frame_w - 1)
+    y2 = np.clip(y2 + pad_y, 0, frame_h - 1)
+
+    out = np.stack([x1, y1, x2, y2], axis=1).astype(np.int32)
+
+    # Ensure non-degenerate boxes after clipping.
+    out[:, 2] = np.maximum(out[:, 2], out[:, 0] + 1)
+    out[:, 3] = np.maximum(out[:, 3], out[:, 1] + 1)
+    return out
+
 def _to_numpy(tensor):
     """Convert a Triton tensor to numpy, handling GPU tensors via DLPack."""
     try:
@@ -255,6 +282,10 @@ class TritonPythonModel:
         )
         car_boxes_np, person_result = await asyncio.gather(vehicle_future, person_future)
         person_boxes, cropped_frame, combined_bbox = person_result
+
+        # ANPR OCR is sensitive to tight vehicle crops; pad car boxes a bit.
+        frame_h, frame_w = last_frame_np[0].shape[:2]
+        car_boxes_np = _pad_boxes_xyxy(car_boxes_np, frame_h, frame_w, ratio=0.15, min_pad_px=8)
 
         anpr_task = None
         if enabled_models[ANPR_MODEL_NAME] and car_boxes_np.size > 0:

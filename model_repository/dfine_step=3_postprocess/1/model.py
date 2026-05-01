@@ -2,17 +2,8 @@ import json
 from typing import List
 
 import numpy as np
-import torch
 import triton_python_backend_utils as pb_utils
-from transformers import AutoConfig, AutoProcessor
-
-
-class AttrDict(dict):
-    """dot.notation access to dict attributes"""
-
-    __getattr__ = dict.get
-    __setattr__ = dict.__setitem__
-    __delattr__ = dict.__delitem__
+from transformers import AutoConfig
 
 
 class TritonPythonModel:
@@ -21,54 +12,88 @@ class TritonPythonModel:
         params = self.model_config.get("parameters", {})
         self.threshold = float(params.get("threshold", {"string_value": "0.5"})["string_value"])
         self.max_detections = int(params.get("max_detections", {"string_value": "50"})["string_value"])
-        self.postprocessor = AutoProcessor.from_pretrained("ustc-community/dfine-xlarge-obj365", use_fast=True)
-        config = AutoConfig.from_pretrained("ustc-community/dfine-xlarge-obj365")
-        self.id2label = config.id2label
-
-    def _process_one(self, request) -> "pb_utils.InferenceResponse":
-        logits = pb_utils.get_input_tensor_by_name(request, "logits")
-        pred_boxes = pb_utils.get_input_tensor_by_name(request, "pred_boxes")
-        orig_target_sizes = pb_utils.get_input_tensor_by_name(request, "orig_target_sizes")
-
-        logits = torch.from_dlpack(logits)
-        pred_boxes = torch.from_dlpack(pred_boxes)
-        orig_target_sizes = torch.from_dlpack(orig_target_sizes)
-
-        outputs = AttrDict({"logits": logits, "pred_boxes": pred_boxes})
-        results = self.postprocessor.post_process_object_detection(
-            outputs=outputs, threshold=self.threshold, target_sizes=orig_target_sizes
+        config = AutoConfig.from_pretrained("ustc-community/dfine-medium-obj365")
+        # Pre-built numpy string array for fast vectorised label lookup (no Python loop per detection)
+        num_classes = len(config.id2label)
+        self._id2label_arr = np.array(
+            [config.id2label[i] for i in range(num_classes)], dtype=object
         )
 
-        scores, labels, boxes = [], [], []
-        for result in results:
-            result_scores = result["scores"]
-            result_labels = result["labels"]
-            result_boxes = result["boxes"]
+    def _process_one(self, request) -> "pb_utils.InferenceResponse":
+        logits_t = pb_utils.get_input_tensor_by_name(request, "logits")
+        pred_boxes_t = pb_utils.get_input_tensor_by_name(request, "pred_boxes")
+        orig_target_sizes_t = pb_utils.get_input_tensor_by_name(request, "orig_target_sizes")
 
-            if self.max_detections >= 0 and result_scores.numel() > self.max_detections:
-                result_scores, top_indices = torch.topk(
-                    result_scores, k=self.max_detections, largest=True, sorted=True
-                )
-                result_labels = result_labels[top_indices]
-                result_boxes = result_boxes[top_indices]
+        # [B, 300, 366]  [B, 300, 4]  [B, 2]
+        logits = logits_t.as_numpy()
+        pred_boxes = pred_boxes_t.as_numpy()
+        orig_target_sizes = orig_target_sizes_t.as_numpy()  # [[h, w], ...]
 
-            scores.append(result_scores)
-            labels.append([self.id2label[label.item()] for label in result_labels])
-            boxes.append(result_boxes)
+        batch_size = logits.shape[0]
 
-        scores_cat = torch.cat(scores)
-        labels_cat = [label for batch_labels in labels for label in batch_labels]
-        boxes_cat = torch.cat(boxes)
+        # --- sigmoid + per-query argmax ---
+        # Numerically stable sigmoid via numpy
+        probs = 1.0 / (1.0 + np.exp(-logits))           # [B, 300, 366]
+        scores_per_query = probs.max(axis=-1)             # [B, 300]
+        labels_per_query = probs.argmax(axis=-1)          # [B, 300]
 
-        labels_cat = torch.tensor(list(",".join(labels_cat).encode())).byte().contiguous()
-        num_detections = torch.tensor([len(s) for s in scores], dtype=torch.int32)
+        # --- box decode: cx,cy,w,h (normalised) → x1,y1,x2,y2 (pixels) ---
+        # pred_boxes shape: [B, 300, 4]
+        cx = pred_boxes[..., 0]
+        cy = pred_boxes[..., 1]
+        w  = pred_boxes[..., 2]
+        h  = pred_boxes[..., 3]
+
+        # orig_target_sizes: [B, 2] → heights[:, None], widths[:, None]
+        img_h = orig_target_sizes[:, 0:1].astype(np.float32)  # [B, 1]
+        img_w = orig_target_sizes[:, 1:2].astype(np.float32)  # [B, 1]
+
+        x1 = (cx - w / 2.0) * img_w
+        y1 = (cy - h / 2.0) * img_h
+        x2 = (cx + w / 2.0) * img_w
+        y2 = (cy + h / 2.0) * img_h
+
+        boxes_xyxy = np.stack([x1, y1, x2, y2], axis=-1)  # [B, 300, 4]
+
+        # Clip to image bounds
+        boxes_xyxy[..., 0] = np.clip(boxes_xyxy[..., 0], 0, img_w)
+        boxes_xyxy[..., 1] = np.clip(boxes_xyxy[..., 1], 0, img_h)
+        boxes_xyxy[..., 2] = np.clip(boxes_xyxy[..., 2], 0, img_w)
+        boxes_xyxy[..., 3] = np.clip(boxes_xyxy[..., 3], 0, img_h)
+
+        all_scores, all_label_strs, all_boxes = [], [], []
+        num_detections = np.zeros(batch_size, dtype=np.int32)
+
+        for i in range(batch_size):
+            mask = scores_per_query[i] > self.threshold       # [300] bool
+            s = scores_per_query[i][mask].astype(np.float32)
+            l_ids = labels_per_query[i][mask]                 # integer class IDs
+            b = boxes_xyxy[i][mask].astype(np.float32)
+
+            if self.max_detections >= 0 and s.shape[0] > self.max_detections:
+                top_idx = np.argpartition(s, -self.max_detections)[-self.max_detections:]
+                top_idx = top_idx[np.argsort(s[top_idx])[::-1]]
+                s, l_ids, b = s[top_idx], l_ids[top_idx], b[top_idx]
+
+            all_scores.append(s)
+            # Vectorised string lookup — no Python loop per detection
+            all_label_strs.extend(self._id2label_arr[l_ids].tolist())
+            all_boxes.append(b)
+            num_detections[i] = s.shape[0]
+
+        scores_cat = np.concatenate(all_scores)  if all_scores else np.empty(0, dtype=np.float32)
+        boxes_cat  = np.concatenate(all_boxes)   if all_boxes  else np.empty((0, 4), dtype=np.float32)
+
+        # Encode label names as UTF-8 CSV bytes (same wire format as before)
+        labels_bytes = ",".join(all_label_strs).encode("utf-8") if all_label_strs else b""
+        labels_cat   = np.frombuffer(labels_bytes, dtype=np.uint8)
 
         return pb_utils.InferenceResponse(
             output_tensors=[
-                pb_utils.Tensor.from_dlpack("scores", scores_cat),
-                pb_utils.Tensor.from_dlpack("labels", labels_cat),
-                pb_utils.Tensor.from_dlpack("boxes", boxes_cat),
-                pb_utils.Tensor.from_dlpack("num_detections", num_detections),
+                pb_utils.Tensor("scores", scores_cat),
+                pb_utils.Tensor("labels", labels_cat),
+                pb_utils.Tensor("boxes", boxes_cat),
+                pb_utils.Tensor("num_detections", num_detections),
             ]
         )
 

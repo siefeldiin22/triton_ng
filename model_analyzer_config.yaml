@@ -4,14 +4,16 @@ profile_models:
   pipeline:
     parameters:
       concurrency:
-        - 25
+      - 25
+      - 50
     perf_analyzer_flags:
-      measurement-request-count: 100
+      measurement-request-count: 200
       shape:
         - frames:16,480,640,3
         - required_models:68
         - owl_labels:1,20
       input-data: /workspace/model_analyzer_inputs/pipeline
+      
 
 override_output_model_repository: true
 export_path: /workspace/model_analyzer_results

@@ -1,10 +1,10 @@
 platform: "tensorrt_plan"
-default_model_filename: "dfine-xlarge-obj365.trt"
+default_model_filename: "dfine-medium-obj365.trt"
 max_batch_size: 16
 
 dynamic_batching {
   preferred_batch_size: [8, 16]
-  max_queue_delay_microseconds: 30000
+  max_queue_delay_microseconds: 0
 }
 
 optimization: {

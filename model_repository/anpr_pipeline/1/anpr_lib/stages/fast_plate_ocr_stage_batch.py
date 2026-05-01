@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -8,12 +9,84 @@ from anpr_lib.utils.boxes import crop_poly_bbox_rgb_u8
 from anpr_lib.utils.image import to_rgb_u8
 
 
+# ---------------------------------------------------------------------------
+# Module-level singleton — one ONNX-RT CUDA session shared across all worker
+# instances.  ONNX Runtime sessions are thread-safe for concurrent run()
+# calls, so this is safe even with many simultaneous anpr_pipeline workers.
+# ---------------------------------------------------------------------------
+_recognizer_lock = threading.Lock()
+_recognizer_cache: dict = {}   # key: model_name → LicensePlateRecognizer
+
+
+def _is_plate_config_none_error(exc: Exception) -> bool:
+    msg = str(exc)
+    return "PlateConfig() argument after ** must be a mapping, not NoneType" in msg
+
+
+def _get_or_create_recognizer(model_name: str, fcfg: dict):
+    """Return the shared recognizer for model_name, creating it if needed."""
+    if model_name in _recognizer_cache:
+        return _recognizer_cache[model_name]
+
+    with _recognizer_lock:
+        # Double-checked locking
+        if model_name in _recognizer_cache:
+            return _recognizer_cache[model_name]
+
+        try:
+            from fast_plate_ocr import LicensePlateRecognizer
+            from fast_plate_ocr.inference.hub import download_model
+        except Exception as e:
+            raise RuntimeError(
+                "fast-plate-ocr is not installed. Install it in the Triton container "
+                "(e.g. pip install fast-plate-ocr)"
+            ) from e
+
+        model_path = model_name.strip()
+        if model_path.endswith(".onnx"):
+            plate_cfg = fcfg.get("plate_config_path")
+            if plate_cfg:
+                recognizer = LicensePlateRecognizer(
+                    onnx_model_path=model_path,
+                    plate_config_path=str(plate_cfg),
+                )
+            else:
+                raise RuntimeError(
+                    "fast_plate_ocr ONNX mode requires 'plate_config_path' in anpr.yaml"
+                )
+        else:
+            try:
+                recognizer = LicensePlateRecognizer(model_path)
+            except TypeError as e:
+                if not _is_plate_config_none_error(e):
+                    raise
+                resolved_model_path, resolved_plate_cfg = download_model(model_path)
+                recognizer = LicensePlateRecognizer(
+                    onnx_model_path=str(resolved_model_path),
+                    plate_config_path=str(resolved_plate_cfg),
+                )
+
+        # Warmup once at creation time
+        try:
+            dummy = np.zeros((48, 144, 3), dtype=np.uint8)
+            recognizer.run([dummy], return_confidence=True)
+        except Exception:
+            pass
+
+        _recognizer_cache[model_name] = recognizer
+        return recognizer
+
+
 class FastPlateOCRStage:
     """FastPlateOCR-backed OCR stage.
 
     Output shape matches TrOCR stage API for compatibility:
       texts_pp:  [P][K_i][num_beams]
       scores_pp: [P][K_i][num_beams]
+
+    The underlying ONNX-RT CUDA session is shared across all worker instances
+    via a module-level singleton, so only one cuBLAS handle is allocated
+    regardless of how many anpr_pipeline instances are loaded.
     """
 
     def __init__(self, cfg: Dict[str, Any], bls=None):
@@ -24,35 +97,7 @@ class FastPlateOCRStage:
         self.model_name = str(fcfg.get("model_name", "cct-s-v2-global-model"))
         self.num_beams = int(fcfg.get("num_beams", 1))
 
-        try:
-            from fast_plate_ocr import LicensePlateRecognizer
-        except Exception as e:
-            raise RuntimeError(
-                "fast-plate-ocr is not installed. Install it in the Triton container "
-                "(e.g. pip install fast-plate-ocr)"
-            ) from e
-
-        model_path = self.model_name.strip()
-        if model_path.endswith(".onnx"):
-            plate_cfg = fcfg.get("plate_config_path")
-            if plate_cfg:
-                self.recognizer = LicensePlateRecognizer(
-                    onnx_model_path=model_path,
-                    plate_config_path=str(plate_cfg),
-                )
-            else:
-                self.recognizer = LicensePlateRecognizer(onnx_model_path=model_path)
-        else:
-            # Hub model name (e.g. cct-s-v2-global-model)
-            self.recognizer = LicensePlateRecognizer(model_path)
-
-        # Warmup: run a dummy forward pass so the ONNX session is fully
-        # initialized before the first real request arrives.
-        try:
-            dummy = np.zeros((48, 144, 3), dtype=np.uint8)
-            self.recognizer.run([dummy], return_confidence=True)
-        except Exception:
-            pass
+        self.recognizer = _get_or_create_recognizer(self.model_name, fcfg)
 
     def _is_full_plate_poly(self, poly) -> bool:
         return isinstance(poly, np.ndarray)
